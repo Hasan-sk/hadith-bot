@@ -21,6 +21,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - name: Download design fonts (Google Fonts, OFL)
+        run: |
+          G=https://raw.githubusercontent.com/google/fonts/main/ofl
+          curl -fsSL -o fonts/CormorantGaramond.ttf        "$G/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf"
+          curl -fsSL -o fonts/CormorantGaramond-Italic.ttf "$G/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf"
+          curl -fsSL -o fonts/ArefRuqaa-Bold.ttf           "$G/arefruqaa/ArefRuqaa-Bold.ttf"
       - name: Render next post into feed/
         env:
           FEED: "1"            # Make.com picks up feed/post.json and posts it to Facebook

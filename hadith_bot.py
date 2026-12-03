@@ -399,9 +399,51 @@ def make_queue(n):
     print(f"Wrote {len(picks)} hadith to queue.json and previews to out/. "
           "Delete any entry you don't want, then commit queue.json.")
 
+SLOT_SECONDS = 6 * 3600   # one post per 6-hour slot (00/06/12/18 UTC)
+
+def fill_slots(n):
+    """Pre-render the next n slots into feed/ as slot-<k>.json + slot-<k>.jpg.
+    k = floor(unix_time / 21600). Make.com fetches the file for the current slot, so
+    every slot has a different hadith and a missed GitHub run never causes a repeat."""
+    import time
+    feed = ROOT / "feed"
+    feed.mkdir(exist_ok=True)
+    now = int(time.time()) // SLOT_SECONDS
+    for f in feed.glob("slot-*"):                       # drop past slots
+        k = int(re.match(r"slot-(\d+)", f.name).group(1))
+        if k < now - 1:
+            f.unlink()
+    posted = load_posted()
+    for f in feed.glob("slot-*.json"):                  # hadith already queued count as used
+        posted.add(json.loads(f.read_text())["id"])
+    pool = []
+    for ed in COLLECTIONS:
+        pool += candidates(ed)
+    strong = [c for c in pool if headline(c["text"])]
+    repo = os.environ.get("GITHUB_REPOSITORY", "OWNER/REPO")
+    made = 0
+    for k in range(now, now + n):
+        if (feed / f"slot-{k}.json").exists():
+            continue
+        avail = [c for c in pool if c["id"] not in posted]
+        if not avail:
+            posted, avail = set(), pool[:]
+        s_av = [c for c in strong if c["id"] not in posted]
+        h = random.choice(s_av if len(s_av) >= 5 and random.random() < 0.8 else avail)
+        render(h, feed / f"slot-{k}.jpg")
+        meta = {"caption": caption(h), "image_url": f"https://raw.githubusercontent.com/{repo}/feed/slot-{k}.jpg",
+                "id": h["id"], "slot": k}
+        (feed / f"slot-{k}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+        posted.add(h["id"])
+        made += 1
+    save_posted(posted)
+    print(f"Slots {now}..{now + n - 1} ready ({made} new).")
+
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--make-queue":
         return make_queue(int(sys.argv[2]))
+    if os.environ.get("SLOTS"):
+        return fill_slots(int(os.environ["SLOTS"]))
     dry = os.environ.get("DRY_RUN") == "1" or not os.environ.get("FB_PAGE_TOKEN")
     h, posted = pick_hadith()
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -475,7 +517,7 @@ def style_minimal(h, path):
     d.line((W / 2 - 40, H - 300, W / 2 + 40, H - 300), fill=gl + (220,), width=2)
     _footer(img, h, narrator, H - 250, ink, gl, gd, divider=False)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, "JPEG", quality=93, subsampling=0); return path
+    img.convert("RGB").save(path, "JPEG", quality=86, optimize=True, progressive=True); return path
 
 def tile_band(img, x0, y0, x1, y1, gl, gd, bg):
     """Dense gold geometric band (mosaic border)."""
@@ -509,7 +551,7 @@ def style_mosaic(h, path):
     narrator = _layout_text(img, h, m + 195, H - m - 200, W - 2 * m - 110, ink, gl, gl=gl, gd=gd)
     _footer(img, h, narrator, H - m - 170, ink, gl, gd)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, "JPEG", quality=93, subsampling=0); return path
+    img.convert("RGB").save(path, "JPEG", quality=86, optimize=True, progressive=True); return path
 
 def style_night(h, path):
     """Night sky: deep gradient, crescent moon, scattered stars, soft glow."""
@@ -557,7 +599,7 @@ def style_night(h, path):
     narrator = _layout_text(img, h, 310, H - 520, W - 220, ink, gl, gl=gl, gd=gd)
     _footer(img, h, narrator, H - 480, ink, gl, gd)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, "JPEG", quality=93, subsampling=0); return path
+    img.convert("RGB").save(path, "JPEG", quality=86, optimize=True, progressive=True); return path
 
 def style_paper(h, path):
     """Light parchment: warm paper, gold-foil corner ornaments, deep green ink."""
@@ -579,7 +621,7 @@ def style_paper(h, path):
     narrator = _layout_text(img, h, 300, H - 330, W - 260, ink, acc, gl=gl, gd=gd)
     _footer(img, h, narrator, H - 290, ink, gl, gd)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, "JPEG", quality=93, subsampling=0); return path
+    img.convert("RGB").save(path, "JPEG", quality=86, optimize=True, progressive=True); return path
 
 def style_split(h, path):
     """Modern split: bold coloured band with large Arabic, clean light area for text."""
@@ -603,7 +645,7 @@ def style_split(h, path):
     _footer(img, h, narrator, H - 220, ink, gl, gd)
     d = ImageDraw.Draw(img); d.rectangle((0, H - 18, W, H), fill=band + (255,))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    img.convert("RGB").save(path, "JPEG", quality=93, subsampling=0); return path
+    img.convert("RGB").save(path, "JPEG", quality=86, optimize=True, progressive=True); return path
 
 STYLES = {"arch": render, "minimal": style_minimal, "mosaic": style_mosaic, "night": style_night,
           "paper": style_paper, "split": style_split}

@@ -303,6 +303,22 @@ def main():
     img = render(h, OUT / f"hadith-{stamp}.jpg")
     msg = caption(h)
     print(msg, "\n\nImage:", img)
+    if os.environ.get("FEED") == "1":
+        # Publish the post for an external poster (Make.com) to pick up:
+        # feed/post.json + feed/<image>.jpg, pushed to the "feed" branch by the workflow.
+        feed = ROOT / "feed"
+        feed.mkdir(exist_ok=True)
+        for old in feed.glob("*"): old.unlink()
+        name = img.name
+        (feed / name).write_bytes(img.read_bytes())
+        repo = os.environ.get("GITHUB_REPOSITORY", "OWNER/REPO")
+        meta = {"caption": msg, "image_url": f"https://raw.githubusercontent.com/{repo}/feed/{name}",
+                "id": h["id"], "created_utc": stamp}
+        (feed / "post.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
+        posted.add(h["id"])
+        save_posted(posted)
+        print("Feed updated:", meta["image_url"])
+        return
     if dry:
         print("\n[DRY RUN] Not posted.")
         return

@@ -1,19 +1,19 @@
-name: Post hadith every 6 hours
+name: Prepare hadith posts
 
 on:
   schedule:
-    - cron: "0 */6 * * *"     # 00:00, 06:00, 12:00, 18:00 UTC  (7pm, 1am, 7am, 1pm New York EST); Make.com posts at :20
-  workflow_dispatch:           # "Run workflow" button for a manual test
+    - cron: "0 */6 * * *"     # tops up the queue; even if GitHub skips runs, 10 days are always ready
+  workflow_dispatch:
 
 permissions:
-  contents: write              # lets the bot commit posted.json (no repeats)
+  contents: write
 
 concurrency:
   group: hadith-post
   cancel-in-progress: false
 
 jobs:
-  post:
+  prepare:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,27 +27,27 @@ jobs:
           curl -fsSL -o fonts/CormorantGaramond.ttf        "$G/cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf"
           curl -fsSL -o fonts/CormorantGaramond-Italic.ttf "$G/cormorantgaramond/CormorantGaramond-Italic%5Bwght%5D.ttf"
           curl -fsSL -o fonts/ArefRuqaa-Bold.ttf           "$G/arefruqaa/ArefRuqaa-Bold.ttf"
-      - name: Render next post into feed/
+      - name: Load already-prepared posts
+        run: |
+          git clone -q --depth 1 -b feed "https://github.com/${{ github.repository }}.git" feed || mkdir -p feed
+          rm -rf feed/.git
+          rm -f feed/post.json feed/hadith-*.jpg
+      - name: Prepare the next 10 days (40 posts, one per 6-hour slot)
         env:
-          FEED: "1"            # Make.com picks up feed/post.json and posts it to Facebook
+          SLOTS: "40"
         run: python hadith_bot.py
       - name: Save posted list
         run: |
           git config user.name  "hadith-bot"
           git config user.email "hadith-bot@users.noreply.github.com"
           git add posted.json
-          git diff --cached --quiet || git commit -m "Posted hadith $(date -u +%F_%H%M)"
+          git diff --cached --quiet || git commit -m "Queue updated $(date -u +%F_%H%M)"
           git push
-      - name: Publish feed branch (latest post only, no history)
+      - name: Publish feed branch (no history kept)
         run: |
           cd feed
           git init -q -b feed
           git config user.name  "hadith-bot"
           git config user.email "hadith-bot@users.noreply.github.com"
-          git add . && git commit -qm "Latest post"
+          git add . && git commit -qm "Upcoming posts"
           git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" feed
-      - uses: actions/upload-artifact@v4
-        with:
-          name: last-post-image
-          path: out/*.jpg
-          retention-days: 7
